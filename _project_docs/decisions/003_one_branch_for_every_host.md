@@ -22,6 +22,7 @@ proposed (2026-09-27). Nothing moved yet.
 | 27Sep26 | Proposed | Adding one feature (QR phone login) meant writing it twice, for two branches that had drifted apart, and a third app could not use it at all |
 | 27Sep26 | Step 2 done: `main` = trunk, `v3.1.0` tagged | First tagged release; hosts can now pin it |
 | 27Sep26 | Step 1 done: `skorie_users` ported; `main` needed nothing, and its user-search change was rejected as a security regression | Commit-by-commit review against the trunk |
+| 29Nov26 | Channel addresses kept (004) instead of copied and dropped; skorie1's move planned (step 2) | Dev: Skorie finds invitations by any verified email, which needs each channel's address; dropping it would lose data |
 | 27Sep26 | Added *Versions and pinning*; the skorie layer is a subpackage on the trunk (002 revised) | Dev. Hosts floating on branch names picked up the phone login on their next deploy without choosing it, and version numbers on different branches collided (1.4.x, 0.2.x, 3.0.0) |
 
 Detail is in git: `git log --follow _project_docs/decisions/003_one_branch_for_every_host.md`.
@@ -229,7 +230,7 @@ then the Authentik host, then the Keycloak hosts one at a time, on staging first
 | 3 | skorie4 | `authentik` | `skorie-users2` is wholly contained in the trunk. Pin a tag and set `AUTH_PROVIDER='authentik'` |
 | 4 | skorie3 | `keycloak` | Pin a tag; add `AUTH_PROVIDER='keycloak'`; the `[keycloak]` extra |
 | 5 | skorie-news, whinnie | per host | as skorie3 |
-| 6 | skorie1 | `keycloak` | Last: the heaviest `users` app (002a) |
+| 6 | skorie1 | `keycloak` | Last: the heaviest `users` app (002a). Planned below |
 
 **gadget_admin, measured 27Sep26:**
 - **15 imported names were renamed** in 3.0, losing the `Base` suffix (e.g.
@@ -238,14 +239,61 @@ then the Authentik host, then the Keycloak hosts one at a time, on staging first
 - **Its `users` migration:**
   - `CustomUserBaseBasic` gains `mobile`, `email_verified_at` and
     `mobile_verified_at`.
-  - **`CommsChannelBase.value` is removed.** The channel now reads the address
-    from the user, so existing phone numbers must be copied from the channel to
-    `user.mobile` *before* the column is dropped.
+  - **`CommsChannelBase.value` is kept** (decision 004, 29Nov26, replacing the
+    earlier "copy to `user.mobile`, then drop"). The migration marks each
+    person's main channels and runs the drift check; nothing is dropped.
   - `VerificationCodeBase.code` becomes hashed (`code_hash`, `code_salt`,
     `token_hash`, `consumed_at`, `purpose`). Codes are short-lived, so any
     outstanding at the switch can be dropped.
 - **It currently packages no templates.** Its `MANIFEST.in` names
   `django-users/static`. gadget_admin supplies its own, which keeps working.
+
+**skorie1, planned 29Nov26.** Pinned to `skorie_users` v1.4.14, which has had
+eight commits since step 1's port on 27Sep26. A git merge of the two branches
+conflicts in 11 files, because some fixes were copied across by hand, so the
+branches are not merged: the missing fixes are ported onto the trunk, as in
+step 1.
+
+1. **Port to the trunk what `skorie_users` has that it lacks**, each with a
+   test, checking each first:
+
+   | `skorie_users` | On the trunk (29Nov26) |
+   | :--- | :--- |
+   | 1.4.9 registering brings you back to the page that sent you | No - port |
+   | 1.4.10 register fills in email, first and last name from the link | No - port |
+   | 1.4.12 Help me Register: no "Invalid email" for an unregistered email | No (on `learnsprite` only, ef9c21e) - port |
+   | 1.4.14 sign-in wording, the last few messages | Partly (3.2.6) - check each message |
+   | 5107a6c NameError in `CommsChannel.verify` when Keycloak is off | Check |
+   | 1.4.11 change password only after a temporary-password sign-in | Yes, 3.2.5 |
+   | 1.4.13 sign-in wording | Yes, 3.2.6 |
+   | c2c0c85 ForgotPassword bound to the user it was done for | Yes, 3.1.4 |
+
+2. **Build decision 004 on the trunk** (channel addresses kept, main channels,
+   one way to change a main address, the drift check). Release as a MAJOR
+   version.
+3. **skorie1's own work**, on a branch of skorie1, against the new tag:
+   - imports renamed (the 15 names that lost `Base` in 3.0);
+   - `AUTH_PROVIDER = 'keycloak'` and the `[keycloak]` extra;
+   - the skorie mixins from `django_users.skorie`;
+   - its `users` migration: the new user fields (`email_verified_at`,
+     `mobile_verified_at`), hashed verification codes if not already, the
+     main-channel flag, and marking each person's main channels. No column is
+     dropped;
+   - before the migration: list verified emails held by more than one account,
+     for Dev to decide (004);
+   - Skorie's own features that read channels keep working: invitations found
+     by any verified email, sign-in help, the one-event sign-in (Skorie decision
+     136), which moves into `django_users.skorie` as a MINOR release once skorie1
+     is on the trunk;
+   - the drift check before and after; the relevant test suites, then the full
+     shared run.
+4. **Staging, then production**, outside a scheduled online review. The drift
+   check runs again after deploy and weekly.
+5. **Retire `skorie_users`** once skorie3, skorie-news and whinnie have moved
+   too (tag `archive/skorie_users`, then delete the branch).
+
+Until skorie1 moves, nothing new goes onto `skorie_users` except fixes skorie1
+needs in production, each also made on the trunk.
 
 Every move ends with the host's requirements line changed from a branch name
 to a tag. Until then, a host floating on a branch takes whatever was last
@@ -327,8 +375,9 @@ needs its reason recorded in this document (see *Decision*).
   Every release needs a tag and a changelog entry.
 
 **Risks:**
-- gadget_admin's `CommsChannel.value` → `user.mobile` copy is the one step that
-  can lose data. It needs a data migration and a count check before the drop.
+- Marking main channels and the uniqueness rule for verified emails (004) can
+  find duplicates or mismatches. The drift check runs before every host's
+  migration, and Dev decides duplicates; nothing is dropped.
 - Keycloak hosts are in production. Move them one at a time, staging first,
   as the README says.
 
