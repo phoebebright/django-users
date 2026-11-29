@@ -14,6 +14,8 @@ class LooksLikeBotNameTests(SimpleTestCase):
             ("Anne", "4245a264f75d49f4"),                       # hex blob
             ("hREsCKna", "Jones"),                               # random casing
             ("Mary", "xkcdqrtw"),                                # consonant run
+            ("Bfeym", "Sjbfrww"),                                # consonant run
+            ("gnifmztzlz", "upppkdqtvo"),                        # consonant run
         ]:
             with self.subTest(first=first, last=last):
                 self.assertTrue(looks_like_bot_name(first, last))
@@ -27,6 +29,17 @@ class LooksLikeBotNameTests(SimpleTestCase):
             ("JOHN", "SMITH"),          # all caps is not random casing
             ("Anne", "van der Berg"),
             ("Li", "Wu"),
+            # 5 consonants in a row, or 6+ counting th/ch/sch as one letter
+            ("Scott", "Goldthwaite"),
+            ("Neil", "Armstrong"),
+            ("Anna", "Lindstrom"),
+            ("Kate", "Knightsbridge"),
+            ("Hans", "Hirschsprung"),
+            ("Nathan", "Rothschild"),
+            ("Eva", "Lichtschein"),
+            ("Karl", "Albrechtsberger"),
+            ("Jo", "Hochstrasser"),
+            ("Daniel", "Köck"),
             ("", ""),
             (None, None),
         ]:

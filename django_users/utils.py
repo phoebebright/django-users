@@ -32,7 +32,15 @@ _HEX_BLOB_RE = re.compile(r'^[0-9a-f]{16,}$', re.IGNORECASE)
 # Splits a name into words on whitespace and the separators legitimately found in
 # real names, so each word can be checked independently.
 _NAME_SEP_RE = re.compile(r"[\s\-'./]+")
-_VOWELS = set('aeiouyAEIOUY')
+# Only plain a-z consonants count, so accented vowels (Köck, Súilleabháin) and
+# other non-ASCII letters break a run rather than extend it.
+_CONSONANTS = set('bcdfghjklmnpqrstvwxzBCDFGHJKLMNPQRSTVWXZ')
+# Letter groups that sound as one consonant. Counting each as one letter keeps
+# real names such as Goldthwaite (l-d-th-w) and Rothschild under the limit.
+_CONSONANT_GROUP_RE = re.compile(r'sch|ch|sh|th|ph|gh|ck|wh', re.IGNORECASE)
+# Real names reach 5 in a row (Armstrong, Lindstrom, Knightsbridge), so only
+# 6 or more looks machine-generated.
+_MAX_CONSONANT_RUN = 6
 
 
 def _has_random_casing(word):
@@ -50,14 +58,14 @@ def _has_random_casing(word):
 
 
 def _has_long_consonant_run(word):
-    """True if the word has a run of 5+ consecutive consonants (y treated as a
-    vowel). Catches random lowercase tokens that lack real-name structure; runs
-    this long effectively don't occur in genuine names."""
+    """True if the word has a run of 6+ consecutive consonants (y treated as a
+    vowel, sch/ch/sh/th/ph/gh/ck/wh counted as one). Catches random tokens that
+    lack real-name structure; real names stop at 5 (Armstrong, Lindstrom)."""
     run = 0
-    for c in word:
-        if c.isalpha() and c not in _VOWELS:
+    for c in _CONSONANT_GROUP_RE.sub('b', word):
+        if c in _CONSONANTS:
             run += 1
-            if run >= 5:
+            if run >= _MAX_CONSONANT_RUN:
                 return True
         else:
             run = 0

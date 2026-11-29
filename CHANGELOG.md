@@ -9,6 +9,21 @@ Each entry records:
 - **Host action:** every migration, setting or import change a host must make,
   or `none`.
 
+## 3.2.7 (29 Nov 2026)
+
+- **Real names no longer dropped as bots at Create account.**
+  `looks_like_bot_name` treated 5 consonants in a row as a bot name, so
+  registrations from real people named Armstrong, Lindstrom, Goldthwaite or
+  Knightsbridge were silently dropped with no error and no account. A run now
+  has to be 6 or more, sch/ch/sh/th/ph/gh/ck/wh count as one letter, and only
+  plain a-z consonants count, so accented vowels (Köck) break a run. A few
+  short bot names (e.g. "Csttt Jxzwm") now get through; that is the chosen
+  trade-off, since a false positive silently loses a real person.
+  `drop_bot_users` uses the same rule. Skorie's `delete_dodgy_users` and
+  health check had the same change.
+- **Affects:** all hosts.
+- **Host action:** none.
+
 ## 3.2.6 (13 Nov 2026)
 
 - **Sign-in wording.** Everything users see now says "Sign in" / "Sign out"
