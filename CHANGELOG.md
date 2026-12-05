@@ -9,6 +9,15 @@ Each entry records:
 - **Host action:** every migration, setting or import change a host must make,
   or `none`.
 
+## 3.2.8 (5 Dec 2026)
+
+- **`api/u1/create_user/` works again with Keycloak.** `CreateUser` passes the
+  IdP's id to `create_user()` as `keycloak_id` under Keycloak, but the manager
+  only moved `authentik_id` onto the user, so `keycloak_id` reached `Person()`
+  and every call failed with a 500 (TypeError). Both ids now go on the user.
+- **Affects:** keycloak.
+- **Host action:** none.
+
 ## 3.2.7 (29 Nov 2026)
 
 - **Real names no longer dropped as bots at Create account.**

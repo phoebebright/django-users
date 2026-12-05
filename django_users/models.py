@@ -845,8 +845,10 @@ class CustomUserManager(BaseUserManager):
             extra_fields.pop('username')
         if 'is_active' in extra_fields:
             is_active = extra_fields.pop('is_active')
-        if 'authentik_id' in extra_fields:
-            user_extras['authentik_id'] = extra_fields.pop('authentik_id')
+        # the IdP's id for this user (CreateUser passes whichever the provider uses)
+        for idp_field in ('authentik_id', 'keycloak_id'):
+            if idp_field in extra_fields:
+                user_extras[idp_field] = extra_fields.pop(idp_field)
         if 'activation_code' in extra_fields:
             user_extras['activation_code'] = extra_fields.pop('activation_code')
         # User-only flags must not leak into Person.__init__; routed to
