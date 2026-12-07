@@ -1651,8 +1651,6 @@ class ManageUser(UserCanAdministerMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         Competitor = apps.get_model('web.Student')
         Entry = apps.get_model('web.Assignment')
-        Payment = apps.get_model('skorie_payments.Payment')
-        DirectEmail = apps.get_model('skorie_news.DirectEmail')
         user = None
         # this has all go very messy - should have a uuid id field but we don't so using authentik_id.
         try:
@@ -1697,6 +1695,8 @@ class ManageUser(UserCanAdministerMixin, TemplateView):
             '-created')  # ones created by me - includes ones added for another
 
         if settings.USE_PAYMENTS:
+            # looked up only when payments are on: the project may not have skorie_payments models
+            Payment = apps.get_model('skorie_payments.Payment')
             context['payments'] = Payment.objects.filter(payer=context['object']).order_by('-created')
 
         # context['tickets'] = Ticket.objects.filter(submitter_email=context['object'].email)
@@ -1711,7 +1711,10 @@ class ManageUser(UserCanAdministerMixin, TemplateView):
         context['roles'] = {key: value + " - " + ModelRoles.ROLE_DESCRIPTIONS[key] for key, value in
                             ModelRoles.NON_EVENT_CHOICES}
 
-        context['emails'] = DirectEmail.objects.filter(receiver=context['object']).order_by('-id')[:10]
+        # emails sent to this user, only where skorie_news is installed
+        if apps.is_installed('skorie_news'):
+            DirectEmail = apps.get_model('skorie_news.DirectEmail')
+            context['emails'] = DirectEmail.objects.filter(receiver=context['object']).order_by('-id')[:10]
         return context
 
 
