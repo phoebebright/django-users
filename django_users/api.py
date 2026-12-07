@@ -431,7 +431,7 @@ class CheckEmailInKeycloak(APIView):
             return [CustomOrdinaryUserRateThrottle, ]
 
     def post(self, request, *args, **kwargs):
-        email = normalise_email(request.POST.get('email'))
+        email = normalise_email(request.POST.get('email'), check_deliverability=False)
         if email:
 
             user = search_user_by_email_in_keycloak(email, request.user)
@@ -509,7 +509,7 @@ class SendVerificationCode(APIView):
             return Response(response_payload, status=HTTP_200_OK)
 
         try:
-            email = normalise_email(email)
+            email = normalise_email(email, check_deliverability=False)
         except Exception as e:
             # Invalid email format; still respond generically
             logger.warning("email not supplied to SendVerificationCode")
@@ -634,7 +634,7 @@ class CheckEmailInKeycloakPublic(APIView):
         updated_keycloak_id = False
 
         if email:
-            email = normalise_email(email)
+            email = normalise_email(email, check_deliverability=False)
 
             channels = []
 
@@ -739,7 +739,7 @@ class CheckEmailInKeycloakPublic(APIView):
 def email_exists_or_404(request):
 
     try:
-        email = normalise_email(request.POST.get('email'))
+        email = normalise_email(request.POST.get('email'), check_deliverability=False)
     except Exception as e:
         logger.warning(f"Call to email exists with bad email {request.POST.get('email')} {str(e)}")  # eg. bad domain
         return Response(status=status.HTTP_404_NOT_FOUND)
@@ -776,7 +776,7 @@ class CheckEmail(viewsets.ReadOnlyModelViewSet):
 
     def post(self, request, *args, **kwargs):
         User = get_user_model()
-        email = normalise_email(request.POST.get('email'))
+        email = normalise_email(request.POST.get('email'), check_deliverability=False)
         # logger.warning(f"CheckEmail used to check {email}")
 
         # check this is an email
@@ -822,7 +822,7 @@ class CheckUserPublic(CheckEmail):
         email = request.POST.get('email', None)
 
         if email:
-            email = normalise_email(email)
+            email = normalise_email(email, check_deliverability=False)
 
             channels = []
 
