@@ -1303,7 +1303,13 @@ class ForgotPassword(CheckLoginRedirectMixin, FormView):
         if step == 1:
             email = self.request.GET.get('email') or self.request.POST.get('email')
             if email:
-                kwargs['initial'] = {'email': normalise_email(email, check_deliverability=False)}
+                # only a pre-fill: a badly formed address is left as typed and
+                # the form's clean_email() reports it, never a 500 (3.2.9)
+                try:
+                    email = normalise_email(email, check_deliverability=False)
+                except ValidationError:
+                    pass
+                kwargs['initial'] = {'email': email}
         else:
             email = normalise_email(self.request.session.get(self.SK_EMAIL, ""), check_deliverability=False) if self.request.session.get(self.SK_EMAIL) else ""
             kwargs.setdefault('initial', {})

@@ -105,6 +105,15 @@ class LoginNormalisationTests(TestCase):
             utils.normalise_email("new@pwtest.com")
         self.assertTrue(fake.call_args.kwargs["check_deliverability"])
 
+    def test_forgot_password_bad_address_is_a_field_error_not_a_500(self):
+        """3.2.9: ForgotPassword.get_form_kwargs normalised the address only to
+        pre-fill the form and didn't catch the error, so a badly formed one (a
+        reserved .invalid domain fails even without DNS) was a 500. Found by
+        skorie1's e2e JavaScript-error check (1.4.16)."""
+        response = Client().post(reverse("users:forgot_password"), {"email": "ghost@e2etest.invalid"})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["form"].errors)
+
 
 class ForgotPasswordTests(TestCase):
     """3.1.4: ForgotPassword kept "verified" as a bare True in the session.

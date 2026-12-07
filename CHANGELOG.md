@@ -9,6 +9,18 @@ Each entry records:
 - **Host action:** every migration, setting or import change a host must make,
   or `none`.
 
+## 3.2.9 (7 Dec 2026)
+
+- **Forgot password: a badly formed address is a field error, not a 500.**
+  `ForgotPassword.get_form_kwargs` normalised the address only to pre-fill
+  the form and didn't catch the error, so an address `email_validator`
+  rejects even without a DNS check (e.g. a reserved `.invalid` domain) was
+  "Server Error (500)". It is now left as typed and the form's
+  `clean_email()` reports it. Found by skorie1's e2e JavaScript-error check;
+  the same fix is in 1.4.16 on the skorie_users line.
+- **Affects:** all hosts.
+- **Host action:** none.
+
 ## 3.2.8 (5 Dec 2026)
 
 - **`api/u1/create_user/` works again with Keycloak.** `CreateUser` passes the
