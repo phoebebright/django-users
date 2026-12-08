@@ -51,6 +51,7 @@ from django.contrib.auth import (authenticate, get_user_model, login, logout as 
 
 from .tools.permission_mixins import UserCanAdministerMixin
 from .tools.views_mixins import GoNextMixin, CheckLoginRedirectMixin
+from .redirects import safe_next
 from .utils import normalise_email, get_mail_class, looks_like_bot_name, safe_return_url, with_next
 
 ModelRoles = import_string(settings.MODEL_ROLES_PATH)
@@ -81,11 +82,7 @@ KEYCLOAK_MIGRATING = getattr(settings, 'KEYCLOAK_MIGRATING', False)
 
 
 def get_legitimate_redirect(request):
-    nextpage = request.GET.get('next', '/')
-    if nextpage.startswith('http'):
-        # prevent malicious redirects
-        nextpage = '/'
-    return nextpage
+    return safe_next(request, request.GET.get('next'), '/')
 
 
 class GoNextTemplateMixin(TemplateView):
@@ -95,7 +92,7 @@ class GoNextTemplateMixin(TemplateView):
         '''some forms put a url name in 'go_next' - respect this, otherwise go to event home'''
         context = super().get_context_data(**kwargs)
 
-        context['next'] = self.request.GET.get('next', "")
+        context['next'] = safe_next(self.request, self.request.GET.get('next'), "")
 
         return context
 
@@ -245,7 +242,7 @@ def unsubscribe_only(request):
     if request.user.is_authenticated:
         request.user.update_subscribed(False)
 
-    return HttpResponseRedirect(request.META.get('HTTP_REFERER', '/'))
+    return HttpResponseRedirect(safe_next(request, request.META.get('HTTP_REFERER'), '/'))
 
 
 @never_cache
@@ -253,7 +250,7 @@ def subscribe_only(request):
     if request.user.is_authenticated:
         request.user.update_subscribed(True)
 
-    return HttpResponseRedirect(request.META.get('HTTP_REFERER', '/'))
+    return HttpResponseRedirect(safe_next(request, request.META.get('HTTP_REFERER'), '/'))
 
 
 @login_required()
@@ -302,7 +299,7 @@ def login_redirect(request):
     if 'next' in request.GET.urlencode():
         url += f"?{request.GET.urlencode()}"
     elif request.GET.urlencode():
-        url += f"?next={request.GET.urlencode()}"
+        url += "?" + urlencode({'next': request.GET.urlencode()}, safe='/')
     return HttpResponseRedirect(url)
 
 
@@ -311,7 +308,7 @@ def signup_redirect(request):
     if 'next' in request.GET.urlencode():
         url += f"?{request.GET.urlencode()}"
     elif request.GET.urlencode():
-        url += f"?next={request.GET.urlencode()}"
+        url += "?" + urlencode({'next': request.GET.urlencode()}, safe='/')
     return HttpResponseRedirect(url)
 
 
@@ -642,7 +639,7 @@ class LoginView(GoNextTemplateMixin, TemplateView):
             context['email'] = request.POST.get('email', '')
             return render(request, self.template, context)
         password = request.POST.get('password')
-        next = request.GET.get('next', request.POST.get('next', None))
+        next = safe_next(request, request.GET.get('next') or request.POST.get('next'), None)
         authenticated = False
 
         UserHistory = apps.get_model('django_users', 'UserHistory') if hasattr(apps.get_app_config('django_users'), 'UserHistory') else None
@@ -706,8 +703,10 @@ class LoginView(GoNextTemplateMixin, TemplateView):
             login(request, user, backend='django.contrib.auth.backends.ModelBackend')
             if UserHistory:
                 UserHistory.log(user, "login_success", request=request)
+            # A checked next is a URL, never a url name: redirect() would try
+            # to reverse a bare word like 'foo' and raise NoReverseMatch.
             if next:
-                return redirect(next)
+                return HttpResponseRedirect(next)
             else:
                 return redirect(settings.LOGIN_REDIRECT_URL)
 
@@ -2396,7 +2395,7 @@ class SendComms(UserCanAdministerMixin, GoNextTemplateMixin, TemplateView):
             message=message,
         )
 
-        return HttpResponseRedirect(request.POST.get('next', "/"))
+        return HttpResponseRedirect(safe_next(request, request.POST.get('next'), "/"))
 
 
 class WhoAmIView(TemplateView):
@@ -2457,10 +2456,10 @@ class ResetSessionView(TemplateView):
         logout(request)
         request.session.flush()
 
-        next_url = request.POST.get("next") or "/"
+        next_url = safe_next(request, request.POST.get("next"), "/")
         login_url = reverse(settings.LOGIN_URL)
         response = HttpResponseRedirect(
-            f"{login_url}?next={next_url}"
+            f"{login_url}?{urlencode({'next': next_url}, safe='/')}"
         )
 
 
