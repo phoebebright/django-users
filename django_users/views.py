@@ -142,8 +142,10 @@ class AddUser(generic.CreateView):
 
         idp = get_idp()
         idp_user_id = None
+        existed = False
         if idp:
             try:
+                existed = idp.find_by_email(data['email']) is not None
                 idp_user = idp.create_user(
                     email=data['email'],
                     first_name=data.get('first_name', ''),
@@ -156,9 +158,14 @@ class AddUser(generic.CreateView):
 
             # Authentik identifies users by uuid, Keycloak by id.
             idp_user_id = getattr(idp_user, 'uuid', None) or idp_user.id
-            if password:
-                idp.set_password(idp_user_id, password)
-            idp.mark_email_verified(idp_user_id)
+            if existed:
+                # already in the IdP (another site on the realm): keep their
+                # password and verification, and send no one-time password
+                password = ''
+            else:
+                if password:
+                    idp.set_password(idp_user_id, password)
+                idp.mark_email_verified(idp_user_id)
 
         user = form.save(commit=False)
         if not isinstance(user, User):
@@ -169,9 +176,10 @@ class AddUser(generic.CreateView):
                 user.keycloak_id = idp_user_id
             else:
                 user.authentik_id = idp_user_id
-        self.otp_code = password
-        user.attributes = {'temporary_password': self.otp_code}
-        user.activation_code = self.otp_code
+        self.otp_code = password or None
+        if self.otp_code:
+            user.attributes = {'temporary_password': self.otp_code}
+            user.activation_code = self.otp_code
         user.creator = me
         if not user.username:
             user.username = user.email
@@ -850,13 +858,13 @@ class RegisterView(FormView):
                 raise
         else:
             if not user.is_active and user.idp_id and get_idp():
-                # User exists in IdP but never finished verification. Reset
-                # their password so they can complete registration.
-                try:
-                    get_idp().set_password(user.idp_id, password)
-                except IdPError as exc:
-                    logger.warning("Could not reset IdP password during re-registration of %s: %s",
-                                   user.email, exc)
+                # In the IdP but never verified: go on to verification with the
+                # password they chose first. Never set the one given here: anyone
+                # can post this form, so it would let them set someone's password
+                # (3.2.10). Forgot your password? works once they have verified.
+                messages.info(self.request,
+                              _('You have started creating this account before. Verify your email to finish; '
+                                'if you have forgotten the password you chose, use Forgot your password? afterwards.'))
             elif user.is_active:
                 messages.warning(self.request,
                                  _('An account with this email already exists. Please sign in with your original password.'))

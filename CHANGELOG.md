@@ -9,6 +9,31 @@ Each entry records:
 - **Host action:** every migration, setting or import change a host must make,
   or `none`.
 
+## 3.2.10 (8 Dec 2026)
+
+- **Security: the create_user API could set anyone's password.** `api.CreateUser`
+  took any signed-in caller (it set no permission, so the host's DRF default
+  applied). For an email the IdP already held, Keycloak's 409 came back as that
+  user, and the view then set the caller's password on them and marked their
+  email verified: anyone signed in could take over any account on the realm.
+  Now:
+  - `CreateUser` is for administrators only (`IsAuthenticated, IsAdministrator`).
+    A host that lets something else call it (e.g. a signed service) subclasses it
+    with its own authentication and permission classes.
+  - A person the IdP already holds is only linked: no password set, no email
+    verified. The same in `AddUser` (no one-time password is then set or sent).
+  - The 201 response adds `new_in_idp`: false when the IdP already held them.
+- **Security: registering again could set an unverified account's password.**
+  `RegisterView` (open to anyone) set the IdP password to the one given when an
+  inactive user with an IdP id registered again. It no longer does: they go on to
+  verify with the password they chose first, and are told to use Forgot your
+  password? afterwards if they have forgotten it.
+- Found in whinnie2's v2.4.1 ship review.
+- **Affects:** all hosts with an IdP (`keycloak`, `authentik`).
+- **Host action:** callers of `api/u1/create_user/` that are not administrators
+  are now refused (403): give them their own subclass, or make them
+  administrators. Skorie's organiser page `event_team_add.html` calls it.
+
 ## 3.2.9 (7 Dec 2026)
 
 - **Forgot password: a badly formed address is a field error, not a 500.**

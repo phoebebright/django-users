@@ -339,3 +339,101 @@ class ChangePasswordNowTests(TestCase):
 
         # used up: setting it again needs the current password
         self.assertEqual(self.client.get(url)["Location"], reverse("users:change_password"))
+
+
+class FakeIdP:
+    """An IdP that records what is asked of it. `known` is the emails it already holds."""
+
+    def __init__(self, known=()):
+        from types import SimpleNamespace
+        self.known = set(known)
+        self.calls = []
+        self._user = lambda email: SimpleNamespace(id="11111111-1111-1111-1111-111111111111", uuid=None, email=email)
+
+    def find_by_email(self, email):
+        self.calls.append(("find_by_email", email))
+        return self._user(email) if email in self.known else None
+
+    def create_user(self, *, email, first_name="", last_name="", attributes=None):
+        self.calls.append(("create_user", email))
+        self.known.add(email)
+        return self._user(email)
+
+    def set_password(self, idp_id, password):
+        self.calls.append(("set_password", password))
+
+    def mark_email_verified(self, idp_id):
+        self.calls.append(("mark_email_verified", idp_id))
+
+    def touched(self, name):
+        return [c for c in self.calls if c[0] == name]
+
+
+class CreateUserApiTests(TestCase):
+    """3.2.10: api CreateUser took any signed-in caller, and for an email the IdP
+    already held (Keycloak's 409, returned as that user) it set the caller's
+    password on that person and marked them verified: anyone signed in could
+    take over any account on the realm."""
+
+    def call(self, user, data, idp):
+        from unittest import mock
+        from rest_framework.test import APIRequestFactory, force_authenticate
+        from django_users.api import CreateUser
+        request = APIRequestFactory().post("/api/create_user/", data, format="json")
+        force_authenticate(request, user=user)
+        with mock.patch("django_users.api.get_idp", return_value=idp), \
+                mock.patch("django_users.api.get_auth_provider", return_value="keycloak"):
+            try:
+                return CreateUser.as_view()(request)
+            except Exception:
+                # this plain host's user has no keycloak_id to link: what matters
+                # here is what was asked of the IdP before that point
+                return None
+
+    def test_an_ordinary_signed_in_user_is_refused(self):
+        me = User.objects.create_user(email="me@test.com", password="x")
+        idp = FakeIdP(known={"victim@test.com"})
+        response = self.call(me, {"email": "victim@test.com", "password": "mine"}, idp)
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(idp.calls, [])
+
+    def test_a_person_already_in_the_idp_keeps_their_password(self):
+        admin = User.objects.create_superuser(email="admin@test.com", password="x")
+        idp = FakeIdP(known={"victim@test.com"})
+        self.call(admin, {"email": "victim@test.com", "password": "mine"}, idp)
+        self.assertEqual(idp.touched("create_user"), [("create_user", "victim@test.com")])
+        self.assertEqual(idp.touched("set_password"), [])
+        self.assertEqual(idp.touched("mark_email_verified"), [])
+
+    def test_a_new_person_gets_the_password_and_is_verified(self):
+        admin = User.objects.create_superuser(email="admin@test.com", password="x")
+        idp = FakeIdP()
+        self.call(admin, {"email": "new@test.com", "password": "theirs"}, idp)
+        self.assertEqual(idp.touched("set_password"), [("set_password", "theirs")])
+        self.assertEqual(len(idp.touched("mark_email_verified")), 1)
+
+
+class RegisterAgainTests(TestCase):
+    """3.2.10: registering again with the email of an account that never finished
+    verifying set the IdP password to the one given. Register is open to anyone,
+    so anyone could set the password of an unverified account."""
+
+    def test_registering_again_does_not_set_the_password(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        from django_users.views import RegisterView
+        user = User.objects.create_user(email="unverified@test.com", password="first")
+        User.objects.filter(pk=user.pk).update(is_active=False)
+        idp = FakeIdP(known={"unverified@test.com"})
+        view = RegisterView()
+        view.setup(LoginUrlIsAPathTests.request(self, "post", "/users/register/"))
+        form = SimpleNamespace(cleaned_data={
+            "preferred_channel": "email", "email": user.email, "mobile": "",
+            "password": "attackers", "first_name": "Some", "last_name": "One"})
+        with mock.patch("django_users.views.normalise_email", side_effect=lambda e, **kw: e), \
+                mock.patch("django_users.views.get_idp", return_value=idp), \
+                mock.patch.object(User, "idp_id", new_callable=mock.PropertyMock,
+                                  return_value="11111111-1111-1111-1111-111111111111"), \
+                mock.patch.object(RegisterView, "get_success_url", return_value="/verify/"):
+            view.form_valid(form)
+        self.assertEqual(idp.touched("set_password"), [])

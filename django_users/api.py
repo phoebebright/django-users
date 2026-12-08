@@ -1242,13 +1242,19 @@ def toggle_role(request):
 
 
 class CreateUser(APIView):
+    """Administrators only (3.2.10): any signed-in user could call it before.
+    A host that lets others call it (e.g. a signed service) subclasses it with
+    its own authentication and permission classes."""
     throttle_classes = [CustomOrdinaryUserRateThrottle]
+    permission_classes = [IsAuthenticated, IsAdministrator]
 
     def post(self, request, *args, **kwargs):
-        """Create a user in Authentik, then a matching Django user.
+        """Create a user in the IdP, then a matching Django user.
 
         Auth at the IdP layer is the source of truth for identity; the
-        Django user mirrors it for domain-data purposes.
+        Django user mirrors it for domain-data purposes. A person already in
+        the IdP keeps their password and verification: this view only links
+        them (3.2.10; before, it set the caller's password on them).
         """
         data = request.data
         requester = request.user
@@ -1261,6 +1267,7 @@ class CreateUser(APIView):
                             status=HTTP_400_BAD_REQUEST)
 
         try:
+            existed = idp.find_by_email(email) is not None
             idp_user = idp.create_user(
                 email=email,
                 first_name=data.get('first_name', ''),
@@ -1274,9 +1281,10 @@ class CreateUser(APIView):
         idp_user_id = getattr(idp_user, 'uuid', None) or idp_user.id
         idp_field = 'keycloak_id' if get_auth_provider() == 'keycloak' else 'authentik_id'
 
-        if password:
-            idp.set_password(idp_user_id, password)
-        idp.mark_email_verified(idp_user_id)
+        if not existed:
+            if password:
+                idp.set_password(idp_user_id, password)
+            idp.mark_email_verified(idp_user_id)
 
         try:
             user = User.objects.get(**{idp_field: idp_user_id})
@@ -1301,7 +1309,9 @@ class CreateUser(APIView):
                     **{idp_field: idp_user_id},
                 )
                 serializer = UserSerializer(user)
-                return Response(serializer.data, status=status.HTTP_201_CREATED)
+                # new to this site; new_in_idp says whether the IdP was new to them too
+                return Response({**serializer.data, "new_in_idp": not existed},
+                                status=status.HTTP_201_CREATED)
         else:
             serializer = UserSerializer(user)
             return Response(serializer.data, status=status.HTTP_208_ALREADY_REPORTED)
