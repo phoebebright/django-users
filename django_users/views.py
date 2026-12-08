@@ -812,9 +812,13 @@ class RegisterView(FormView):
                                      _('An account with this email already exists on Skorie. Please sign in with your original password.'))
                     return HttpResponseRedirect(self.login_url(email))
                 else:
-                    # as they never finished setting up the user, let's update the password so they can continue
-                    update_password_keycloak(user.keycloak_id, password)
+                    # They never finished verifying: go on to verification with the password they
+                    # chose first. Never set the one given here: anyone can post this form, so it
+                    # would let them set someone's password (1.4.18).
                     logger.warning(f"User {user.email} is registering again. Account in keycloak is not verified.")
+                    messages.info(self.request,
+                                  _('You have started creating this account before. Verify your email to finish; '
+                                    'if you have forgotten the password you chose, use Forgot your password? afterwards.'))
             elif user.is_active:
                 messages.warning(self.request,
                                  _('An account with this email already exists. Please sign in with your original password.'))

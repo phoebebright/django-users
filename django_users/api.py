@@ -1066,7 +1066,12 @@ def toggle_role(request):
 
 
 class CreateUser(APIView):
+    """Administrators only (1.4.18): any signed-in user could call it before, and
+    so create an account for an email they don't own with email verified and a
+    password they chose, or read an existing person's details. A host that lets
+    others call it subclasses it with its own permission classes."""
     throttle_classes = [CustomOrdinaryUserRateThrottle]
+    permission_classes = [IsAuthenticated, IsAdministrator]
 
     def post(self, request, *args, **kwargs):
 
