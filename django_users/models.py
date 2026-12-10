@@ -22,7 +22,7 @@ from django.utils.module_loading import import_string
 from django.core.mail import mail_admins
 from django.utils.crypto import constant_time_compare
 from django.conf import settings
-from django.urls import reverse_lazy, reverse
+from django.urls import NoReverseMatch, reverse_lazy, reverse
 
 import django
 from django.core.validators import MinLengthValidator, MaxLengthValidator
@@ -2276,11 +2276,17 @@ class UserContactBase(models.Model):
                 data = None
 
 
+        data = data or {}
         is_anon = user.is_system_user
-        if is_anon:
-            user_url = ''
-        else:
-            user_url = settings.SITE_URL + reverse('users:admin_user', args=[user.authentik_id])
+        user_url = ''
+        if not is_anon:
+            # By pk, which every host has: the route takes an int or a uuid.
+            # authentik_id is only on CustomUserBase, so a signed-in contact on
+            # a host built on CustomUserBaseBasic was a 500 (3.2.11).
+            try:
+                user_url = settings.SITE_URL + reverse('users:admin_user', kwargs={'pk': user.pk})
+            except NoReverseMatch:
+                pass
 
         obj = cls.objects.create(user=user, method=method, notes=notes, data=data, site=settings.SITE_URL.replace('https://', ''))
         email = data.get('email', user.email)

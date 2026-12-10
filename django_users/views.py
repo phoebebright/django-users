@@ -1800,10 +1800,13 @@ class ContactView(FormView):
         email = normalise_email(email)
         # add contact note
         UserContact = apps.get_model('users.UserContact')
-        UserContact.add(user=user, method=method, notes=data['message'], data=form.cleaned_data)
+        # One email to support, not two: the one below when the host names who
+        # gets it, else the one add() sends (3.2.11).
+        UserContact.add(user=user, method=method, notes=data['message'], data=form.cleaned_data,
+                        send_mail=not getattr(settings, "CONTACT_FORM_NOTIFICATION_TO", None))
 
         # send email to support
-        if settings.CONTACT_FORM_NOTIFICATION_TO:
+        if getattr(settings, "CONTACT_FORM_NOTIFICATION_TO", None):
             subject = f"Contact from {settings.SITE_NAME}"
             message = f"Message from {email}:\n\n{data['message']}"
             mail.send(subject=subject, message=message, sender=settings.DEFAULT_FROM_EMAIL,

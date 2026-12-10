@@ -6,7 +6,8 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.core import signing
-from django.core.exceptions import ValidationError
+from django.core.exceptions import ImproperlyConfigured, ValidationError
+from django.core.mail import send_mail as django_send_mail
 
 from django.db.models import Q, F
 from django.utils import timezone
@@ -96,12 +97,35 @@ def looks_like_bot_name(*names):
     return False
 
 
+class DjangoMail:
+    """The default `EMAIL_WRAPPER`: the `send()` this package calls, on Django's
+    own mail.
+
+    The package calls `mail.send(recipients=..., sender=..., subject=...,
+    message=...)`, post_office's form. The default was `django.core.mail`,
+    which has no `send`, so on a host that didn't set `EMAIL_WRAPPER` every
+    send was an AttributeError: the contact form was a 500 after saving the
+    message (3.2.11). Options only post_office uses (priority, language) are
+    ignored. A template needs a wrapper that has templates, e.g.
+    `post_office.mail`.
+    """
+
+    @staticmethod
+    def send(recipients=None, sender=None, template=None, context=None, subject="", message="",
+             html_message="", **kwargs):
+        if template:
+            raise ImproperlyConfigured(
+                f"Sending the {template!r} email template needs EMAIL_WRAPPER set to a mail "
+                "class with templates, e.g. 'post_office.mail'.")
+        if isinstance(recipients, str):
+            recipients = [recipients]
+        return django_send_mail(subject, message, sender or settings.DEFAULT_FROM_EMAIL,
+                                list(recipients or []), html_message=html_message or None)
+
+
 def get_mail_class():
-    """
-    Load the configured mail class from settings.APP_MAIL_CLASS.
-    Defaults to django.core.mail if not set.
-    """
-    dotted = getattr(settings, "EMAIL_WRAPPER", "django.core.mail")
+    """The mail class named by `settings.EMAIL_WRAPPER`, or `DjangoMail`."""
+    dotted = getattr(settings, "EMAIL_WRAPPER", "django_users.utils.DjangoMail")
     return import_string(dotted)
 
 

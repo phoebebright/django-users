@@ -10,7 +10,8 @@ Every one stopped a non-skorie host working, and none showed on a skorie host:
 - E. verification read user.idp_id, which the Basic user base lacked.
 """
 from django.contrib.auth import get_user_model
-from django.test import Client, TestCase
+from django.core import mail
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from users.models import CommsChannel, UserContact, VerificationCode
@@ -253,6 +254,44 @@ class UserContactAddTests(TestCase):
                             data={"email": "someone@test.com"}, send_mail=False)
         contact = UserContact.objects.get(user=user)
         self.assertEqual(contact.site, "http://testserver")
+
+
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+                   SUPPORT_EMAIL="support@test.com", CONTACT_FORM_NOTIFICATION_TO=["support@test.com"])
+class ContactFormTests(TestCase):
+    """3.2.11: sending the contact form was a 500 on a plain host (BuiltAir,
+    10Dec26), for two reasons: UserContact.add() built the admin link from
+    `authentik_id`, which a user on CustomUserBaseBasic hasn't got; and the
+    default EMAIL_WRAPPER was django.core.mail, which has no send(). Support
+    was also emailed twice, once by add() and once by the view."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(email="plain@test.com", password="x")
+
+    def send(self, email="plain@test.com"):
+        return self.client.post(reverse("contact"), {"email": email, "message": "Help", "passed": "no"})
+
+    def test_signed_in_it_is_saved_and_support_gets_one_email(self):
+        self.client.force_login(self.user)
+        response = self.send()
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response["Location"], reverse("contact-thanks"))
+        self.assertEqual(UserContact.objects.filter(user=self.user).count(), 1)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["support@test.com"])
+
+    def test_without_a_notification_address_add_sends_it_with_the_admin_link(self):
+        self.client.force_login(self.user)
+        with override_settings(CONTACT_FORM_NOTIFICATION_TO=None):
+            self.send()
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn(reverse("users:admin_user", kwargs={"pk": self.user.pk}), mail.outbox[0].body)
+
+    def test_the_default_wrapper_refuses_a_template_by_name(self):
+        from django.core.exceptions import ImproperlyConfigured
+        from django_users.utils import DjangoMail
+        with self.assertRaisesMessage(ImproperlyConfigured, "EMAIL_WRAPPER"):
+            DjangoMail.send("a@test.com", "b@test.com", template="send_otp", context={})
 
 
 class ChangePasswordSignedOutTests(TestCase):

@@ -9,6 +9,28 @@ Each entry records:
 - **Host action:** every migration, setting or import change a host must make,
   or `none`.
 
+## 3.2.11 (10 Dec 2026)
+
+- **Contact form: sending was a 500 on a plain host.** Two faults, found on
+  BuiltAir:
+  - `UserContact.add()` built the admin link from `user.authentik_id`, which a
+    user on `CustomUserBaseBasic` hasn't got, so every signed-in contact failed.
+    The link now uses `pk` (the `admin_user` route takes an int or a uuid), and
+    is left out if the host has no such route.
+  - The default `EMAIL_WRAPPER` was `django.core.mail`, which has no `send()`,
+    so every email the package sent failed on a host that didn't set one. The
+    default is now `django_users.utils.DjangoMail`, a `send()` on Django's own
+    mail. It refuses a named template with a clear `ImproperlyConfigured`: set
+    `EMAIL_WRAPPER` (e.g. `post_office.mail`) for those.
+  The message was saved before the 500, so no contacts were lost, but support
+  was never emailed.
+- **Contact form: support was emailed twice** when `CONTACT_FORM_NOTIFICATION_TO`
+  was set, once by `add()` and once by the view. Now once: the view's when that
+  setting is set, else `add()`'s. The setting is optional.
+- **Affects:** hosts that don't set `EMAIL_WRAPPER`, and hosts on
+  `CustomUserBaseBasic` (BuiltAir).
+- **Host action:** none.
+
 ## 3.2.10 (8 Dec 2026)
 
 - **Security: the create_user API could set anyone's password.** `api.CreateUser`
