@@ -101,19 +101,21 @@ urlpatterns = [
     path('channels/verify/<int:channel_id>/', VerifyChannelView.as_view(), name='verify_channel'),
 
     # path('channels/manage/', ManageCommsChannelsView.as_view(), name='manage_channels'),
-    path('update_users/', update_users, name='update_users'),
+    path('update_users/', user_passes_test(has_role_administrator)(update_users), name='update_users'),
 
     path('unverified/', UnverifiedUsersList.as_view(), name='unverified_users_report'),
     path('send_otp/<int:pk>/', SendOTP.as_view(), name='send_otp'),
-    path('contact_viz/',UserContactAnalyticsView.as_view(),name='user_contact_analytics'),
+    path('contact_viz/', user_passes_test(has_role_administrator)(UserContactAnalyticsView.as_view()),
+         name='user_contact_analytics'),
     path('preferences/', SubscriptionPreferencesView.as_view(), name='subscription_preferences'),
     path('unsubscribe/<str:token>/', UnsubscribeTokenView.as_view(), name='unsubscribe_token'),
 
 
     path('confirm_account/<int:pk>/', ConfirmAccount.as_view(), name='confirm_account'),
 
-    path('contact_list/', SubscriptionDataFrameView.as_view(), name='user_contact_list'),
-    path('dedupe_role/<str:role_ref>/', dedupe_role, name='dedupe_role'),
+    path('contact_list/', user_passes_test(has_role_administrator)(SubscriptionDataFrameView.as_view()),
+         name='user_contact_list'),
+    path('dedupe_role/<str:role_ref>/', user_passes_test(has_role_administrator)(dedupe_role), name='dedupe_role'),
     path("countries/", UserCountries.as_view(), name="user-countries"),
 
     path('send_comms/<int:user_id>/', login_required()(SendComms.as_view()),
