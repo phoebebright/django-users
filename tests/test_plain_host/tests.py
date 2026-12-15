@@ -476,3 +476,39 @@ class RegisterAgainTests(TestCase):
                 mock.patch.object(RegisterView, "get_success_url", return_value="/verify/"):
             view.form_valid(form)
         self.assertEqual(idp.touched("set_password"), [])
+
+
+class AdminRoutesClosedTests(TestCase):
+    """3.2.12: contact_list/, contact_viz/ and dedupe_role/<ref>/ had no check at all.
+    contact_list and contact_viz showed every contact, with emails, to anyone signed
+    out; dedupe_role merged a person's roles and deleted the rest on a plain GET.
+    Found in skorie1's url review, 15 Dec 2026 (skorie1 #152)."""
+
+    URLS = ["/users/contact_list/", "/users/contact_viz/", "/users/dedupe_role/R1234/"]
+
+    def setUp(self):
+        self.someone = User.objects.create_user(email="someone@test.com", password="x")
+        self.admin = User.objects.create_user(email="admin@test.com", password="x")
+        User.objects.filter(pk=self.admin.pk).update(is_superuser=True)
+
+    def test_signed_out_is_sent_to_sign_in(self):
+        for url in self.URLS:
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 302, url)
+
+    def test_an_ordinary_account_is_refused(self):
+        self.client.force_login(self.someone)
+        for url in self.URLS:
+            self.assertEqual(self.client.get(url).status_code, 302, url)
+
+    def test_an_administrator_reaches_the_contact_pages(self):
+        from unittest import mock
+        from django.http import HttpResponse
+        from django_users import views
+        self.client.force_login(User.objects.get(pk=self.admin.pk))
+        for url, cls in (("/users/contact_list/", views.SubscriptionDataFrameView),
+                         ("/users/contact_viz/", views.UserContactAnalyticsView)):
+            with mock.patch.object(cls, "get", return_value=HttpResponse("ok")) as get:
+                response = self.client.get(url)
+            self.assertEqual(response.status_code, 200, url)
+            self.assertTrue(get.called, url)

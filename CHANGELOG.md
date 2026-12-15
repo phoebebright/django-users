@@ -9,6 +9,19 @@ Each entry records:
 - **Host action:** every migration, setting or import change a host must make,
   or `none`.
 
+## 3.2.12 (15 Dec 2026)
+
+- **Security: three admin routes had no check.** `contact_list/` and
+  `contact_viz/` showed every contact, with emails, to anyone signed out, and
+  `dedupe_role/<role_ref>/` merged a person's roles and deleted the rest on a
+  plain GET. All three are now for administrators only
+  (`has_role_administrator`, as `manage_users/`). `update_users/` was already
+  (`UserCanAdministerMixin`). `whoami/` stays open: it shows only the caller's
+  own cookies.
+- Found in skorie1's url review (skorie1 #152). Back-ported as 1.4.19.
+- **Affects:** all hosts.
+- **Host action:** none, unless a non-administrator used these pages.
+
 ## 3.2.11 (10 Dec 2026)
 
 - **Contact form: sending was a 500 on a plain host.** Two faults, found on
