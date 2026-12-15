@@ -138,7 +138,8 @@ urlpatterns = [
     path('lwrt/', login_with_remote_token, name='lwrt'),
 
     path('send_otp/<int:pk>/', SendOTP.as_view(), name='send_otp'),
-    path('contact_viz/', UserContactAnalyticsView.as_view(), name='user_contact_analytics'),
+    path('contact_viz/', user_passes_test(has_role_administrator)(UserContactAnalyticsView.as_view()),
+         name='user_contact_analytics'),
     path('preferences/', SubscriptionPreferencesView.as_view(), name='subscription_preferences'),
     path('unsubscribe/<str:token>/', UnsubscribeTokenView.as_view(), name='unsubscribe_token'),
 
@@ -149,8 +150,9 @@ urlpatterns = [
     path('accept_invite/<str:token>/', AcceptInvite.as_view(), name='accept_invite'),
     path('enter_otp/', EnterOTP.as_view(), name='enter_otp'),
 
-    path('contact_list/', SubscriptionDataFrameView.as_view(), name='user_contact_list'),
-    path('dedupe_role/<str:role_ref>/', dedupe_role, name='dedupe_role'),
+    path('contact_list/', user_passes_test(has_role_administrator)(SubscriptionDataFrameView.as_view()),
+         name='user_contact_list'),
+    path('dedupe_role/<str:role_ref>/', user_passes_test(has_role_administrator)(dedupe_role), name='dedupe_role'),
     path("countries/", UserCountries.as_view(), name="user-countries"),
 
     path('send_comms/<int:user_id>/', login_required()(SendComms.as_view()),
