@@ -9,6 +9,24 @@ Each entry records:
 - **Host action:** every migration, setting or import change a host must make,
   or `none`.
 
+## 3.2.13 (20 Dec 2026)
+
+- **"Problem signing in?" said "Invalid email" for every email with no
+  account.** `email_exists_or_404` answers 404 for a valid email nobody uses,
+  but `check_user_exists` (`users.js`, `users_admin.js`) took any failure as
+  "Invalid email", so the page's own "no account" message never showed. A 404
+  now reaches the callback as `{not_registered: true}` and the page says there
+  is no account yet, with a Create account button carrying the email; only a
+  400 says "Invalid email", anything else (a 429 from the 3-a-minute throttle,
+  a 503) says "Sorry, we couldn't check that email just now". Fixed on the
+  skorie line in 1.4.12 and never brought to the trunk; found on whinnie2.
+- **`email_exists_or_404`: a failed lookup was a 500.** It answered with
+  `status.HTTP_503_SERVER_ERROR`, which DRF hasn't got; now
+  `HTTP_503_SERVICE_UNAVAILABLE`. Still in 1.4.19.
+- **Affects:** all hosts.
+- **Host action:** none. (A host must set `window.USERS_API_URL` for any of
+  these pages to work at all, as skorie1 does in `base.html`; whinnie2 hadn't.)
+
 ## 3.2.12 (15 Dec 2026)
 
 - **Security: three admin routes had no check.** `contact_list/` and

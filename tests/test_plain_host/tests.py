@@ -512,3 +512,34 @@ class AdminRoutesClosedTests(TestCase):
                 response = self.client.get(url)
             self.assertEqual(response.status_code, 200, url)
             self.assertTrue(get.called, url)
+
+
+class EmailExistsOr404Tests(TestCase):
+    """3.2.13: email_exists_or_404 answers 200 for an account, 404 for a valid
+    email with no account (a + address included), 400 for a bad one. A failed
+    lookup named a status DRF hasn't got (HTTP_503_SERVER_ERROR), so it was a
+    500 instead of a 503. (The page's "Invalid email" for every 404 was in
+    users.js: back-ported from 1.4.12.)"""
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()   # CheckEmailThrottle allows 3 a minute from one address
+
+    def ask(self, email):
+        from rest_framework.test import APIRequestFactory
+        from django_users.api import email_exists_or_404
+        request = APIRequestFactory().post("/api/email_exists_or_404/", {"email": email})
+        return email_exists_or_404(request)
+
+    def test_an_account_is_found(self):
+        User.objects.create_user(email="joe+horses@test.com", password="x")
+        self.assertEqual(self.ask("joe+horses@test.com").status_code, 200)
+
+    def test_no_account_is_404_with_or_without_a_plus(self):
+        self.assertEqual(self.ask("nobody@test.com").status_code, 404)
+        self.assertEqual(self.ask("nobody+test1@test.com").status_code, 404)
+
+    def test_a_failed_lookup_is_503(self):
+        from unittest import mock
+        with mock.patch.object(User.objects, "get", side_effect=RuntimeError("db down")):
+            self.assertEqual(self.ask("joe@test.com").status_code, 503)

@@ -790,7 +790,7 @@ def email_exists_or_404(request):
         return Response(status=status.HTTP_404_NOT_FOUND)
     except Exception as e:
         logger.warning(f"Call to email exists with email {email} {str(e)}")
-        return Response(status=status.HTTP_503_SERVER_ERROR)
+        return Response(status=status.HTTP_503_SERVICE_UNAVAILABLE)
     else:
         # historical confusing use of active - for the moment just provide both
         return Response({'active': user.is_active, 'is_active': user.is_active}, status=status.HTTP_200_OK)
