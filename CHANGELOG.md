@@ -9,6 +9,21 @@ Each entry records:
 - **Host action:** every migration, setting or import change a host must make,
   or `none`.
 
+## 3.2.14 (21 Dec 2026)
+
+- **A correct verification code signs the person in.** It verified the email
+  and said "Please sign in"; only the magic link signed people in. With
+  `VERIFICATION_AUTO_LOGIN = True` (the setting the magic link already reads)
+  `VerifyChannelView` now signs the person in after a correct code and goes to
+  `next`, or `LOGIN_REDIRECT_URL`. Only in the browser that started creating
+  the account or "Problem signing in?" for that person (the pending user in
+  the session, `REGISTER` or `PROBLEM`), never for a signed-in caller such as
+  an administrator, and a code alone signs no one in. The session records
+  `ModelBackend`. The verify page now carries `next` through.
+- **Affects:** hosts that set `VERIFICATION_AUTO_LOGIN = True` (skorie1 does:
+  its codes will sign people in too). Off by default.
+- **Host action:** none; set `VERIFICATION_AUTO_LOGIN = True` to have it.
+
 ## 3.2.13 (20 Dec 2026)
 
 - **"Problem signing in?" said "Invalid email" for every email with no

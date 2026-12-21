@@ -543,3 +543,91 @@ class EmailExistsOr404Tests(TestCase):
         from unittest import mock
         with mock.patch.object(User.objects, "get", side_effect=RuntimeError("db down")):
             self.assertEqual(self.ask("joe@test.com").status_code, 503)
+
+
+@override_settings(VERIFICATION_AUTO_LOGIN=True)
+class VerifyCodeSignsInTests(TestCase):
+    """3.2.14: a correct code verified the email and then said "Please sign in";
+    only the magic link signed the person in (VERIFICATION_AUTO_LOGIN). Now a
+    correct code does too, but only in the browser that started creating the
+    account or the "Problem signing in?" page for that person (the pending user
+    in the session): a code alone never signs anyone in."""
+
+    def setUp(self):
+        from unittest import mock
+        self.user = User.objects.create_user(email="new@test.com", password="chosen-pw-42")
+        self.user.is_active = False      # as RegisterView makes it
+        self.user.save()
+        self.channel = CommsChannel.objects.get(user=self.user, channel_type="email")
+        self.codes = []
+        create_for_code = VerificationCode.create_for_code
+
+        def keep_code(**kwargs):
+            row, info = create_for_code(**kwargs)
+            self.codes.append(info["code"])
+            return row, info
+
+        for patcher in (mock.patch.object(VerificationCode, "create_for_code", side_effect=keep_code),
+                        mock.patch.object(VerificationCode, "send_verification", return_value=True)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.url = reverse("users:verify_channel", kwargs={"channel_id": self.channel.pk})
+
+    def pending(self, mode="REGISTER"):
+        session = self.client.session
+        session["user_id"] = self.user.pk
+        session["user_login_mode"] = mode
+        session.save()
+
+    def enter(self, code=None, **extra):
+        self.client.get(self.url)
+        return self.client.post(self.url, {"code": code or self.codes[-1], **extra})
+
+    def signed_in(self):
+        return self.client.session.get("_auth_user_id") == str(self.user.pk)
+
+    def test_the_browser_that_created_the_account_is_signed_in(self):
+        self.pending()
+        response = self.enter()
+        self.assertTrue(self.signed_in())
+        self.assertEqual(self.client.session["_auth_user_backend"],
+                         "django.contrib.auth.backends.ModelBackend")
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+
+    def test_problem_signing_in_is_signed_in_too(self):
+        self.pending("PROBLEM")
+        self.enter()
+        self.assertTrue(self.signed_in())
+
+    def test_next_is_followed(self):
+        self.pending()
+        response = self.enter(next="/horses/")
+        self.assertRedirects(response, "/horses/", fetch_redirect_response=False)
+
+    def test_next_off_site_is_ignored(self):
+        self.pending()
+        response = self.enter(next="https://evil.example.com/")
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+
+    def test_without_the_pending_user_the_code_only_verifies(self):
+        response = self.enter()
+        self.assertFalse(self.signed_in())
+        self.assertRedirects(response, reverse("users:login"), fetch_redirect_response=False)
+        self.channel.refresh_from_db()
+        self.assertIsNotNone(self.channel.verified_at)
+
+    def test_a_wrong_code_signs_no_one_in(self):
+        self.pending()
+        self.client.get(self.url)
+        wrong = "000000" if self.codes[-1] != "000000" else "111111"
+        self.client.post(self.url, {"code": wrong})
+        self.assertFalse(self.signed_in())
+
+    @override_settings(VERIFICATION_AUTO_LOGIN=False)
+    def test_setting_off_keeps_please_sign_in(self):
+        self.pending()
+        response = self.enter()
+        self.assertFalse(self.signed_in())
+        self.assertRedirects(response, reverse("users:login"), fetch_redirect_response=False)

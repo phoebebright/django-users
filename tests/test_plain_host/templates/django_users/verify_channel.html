@@ -1,0 +1,3 @@
+{% comment %}Stub: the package template extends a host base.html.{% endcomment %}
+{% for m in messages %}{{ m }}{% endfor %}
+{% if form %}<form method="post">{% csrf_token %}{{ form }}</form>{% endif %}

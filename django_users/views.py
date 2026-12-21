@@ -1113,7 +1113,8 @@ class VerifyChannelView(FormView):
                 })
 
         form = self.form_class(initial={'channel': channel})
-        context = {"form": form, "channel": channel, "magic_link": False}
+        context = {"form": form, "channel": channel, "magic_link": False,
+                   "next": safe_next(request, request.GET.get("next"), "")}
 
         return render(request, self.template_name, context)
 
@@ -1129,14 +1130,35 @@ class VerifyChannelView(FormView):
         _, VerificationCode = self._get_models()
         ok = VerificationCode.verify_code(user=channel.user, channel=channel, code=code, purpose="email_verify")
 
+        next_url = safe_next(request, request.POST.get("next") or request.GET.get("next"), "")
         if ok:
+            if self._signs_in(channel):
+                # ModelBackend, never the IdP's: its get_user() drops the session
+                # once the OIDC token lapses (see CLAUDE.md, the production 403)
+                login(request, channel.user, backend='django.contrib.auth.backends.ModelBackend')
+                set_current_user(request)
+                messages.success(request, _('Your email has been verified and you are now signed in.'))
+                return redirect(next_url or settings.LOGIN_REDIRECT_URL)
             messages.success(request, _('Contact method has been verified. Please sign in.'))
             return redirect('users:login')
-            url = f"{reverse('users:login')}?{urlencode({'email': channel.user.email})}"
-            return redirect(url)
 
         messages.error(request, _('Invalid or expired verification code.'))
-        return render(request, self.template_name, {"channel": channel, "form": self.form_class()})
+        return render(request, self.template_name,
+                      {"channel": channel, "form": self.form_class(), "next": next_url})
+
+    def _signs_in(self, channel):
+        """A correct code signs the person in (VERIFICATION_AUTO_LOGIN, as the
+        magic link) only in the browser that started creating this account or
+        "Problem signing in?" for it: the pending user in the session. Never for
+        a signed-in caller (an administrator verifying someone), and a code
+        alone never signs anyone in."""
+        if not getattr(settings, "VERIFICATION_AUTO_LOGIN", False):
+            return False
+        if self.request.user.is_authenticated:
+            return False
+        user, mode = get_current_user(self.request)
+        return (user is not None and mode in ("REGISTER", "PROBLEM")
+                and user.pk == channel.user_id and channel.user.is_active)
 
 class VerifyForgotPasswordLinkView(View):
     def get(self, request):
