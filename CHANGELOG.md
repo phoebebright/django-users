@@ -9,6 +9,28 @@ Each entry records:
 - **Host action:** every migration, setting or import change a host must make,
   or `none`.
 
+## 3.2.15 (29 Dec 2026)
+
+- **Security: verification codes could be guessed without limit, and since
+  3.2.14 a guessed code could sign someone in.** Each code allows 5 tries, but
+  every visit to the verify page issues a fresh one, so the guesses had no
+  cap. Anyone can make any email the session's pending user (the "Problem
+  signing in?" API does it for any email), so with `VERIFICATION_AUTO_LOGIN`
+  a guessed code took over an account whose email channel wasn't verified.
+  Found in whinnie2's v3.0.0 ship review.
+  - `verify_code()` refuses once a channel has had
+    `VERIFICATION_MAX_ATTEMPTS_PER_DAY` (default 20) tries for a purpose in a
+    day, across all its codes. This covers forgot password, where a guessed
+    code led to setting the password (there before 3.2.14).
+  - A correct code signs in only an account it made active (one just
+    created). For an account already in use it verifies and asks the person
+    to sign in, as before 3.2.14.
+- **Affects:** all hosts; sign-in after a code only hosts with
+  `VERIFICATION_AUTO_LOGIN = True`.
+- **Host action:** none. Someone who gets 20 codes wrong in a day sees
+  "Invalid or expired verification code" until the day is up, or an
+  administrator marks the channel verified.
+
 ## 3.2.14 (21 Dec 2026)
 
 - **A correct verification code signs the person in.** It verified the email

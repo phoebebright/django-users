@@ -631,3 +631,71 @@ class VerifyCodeSignsInTests(TestCase):
         response = self.enter()
         self.assertFalse(self.signed_in())
         self.assertRedirects(response, reverse("users:login"), fetch_redirect_response=False)
+
+
+class VerifyCodeGuessingTests(TestCase):
+    """3.2.15: every visit to the verify page issues a fresh code, each good for
+    5 tries, so the guesses had no limit. With 3.2.14 signing people in after a
+    correct code, a guessed code could take over an account whose email wasn't
+    verified (anyone can make it the session's pending user). Now wrong guesses
+    are capped per channel and purpose across all its codes
+    (VERIFICATION_MAX_ATTEMPTS_PER_DAY, default 20), and only an account the
+    code makes active (just created) is signed in."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(email="target@test.com", password="pw-42-target")
+        self.channel = CommsChannel.objects.get(user=self.user, channel_type="email")
+
+    def wrong(self, code):
+        return "000000" if code != "000000" else "111111"
+
+    def test_twenty_wrong_guesses_across_fresh_codes_lock_the_channel(self):
+        for _ in range(4):                       # 4 codes x 5 tries = 20 wrong guesses
+            _, info = VerificationCode.create_for_code(user=self.user, channel=self.channel)
+            for _ in range(5):
+                VerificationCode.verify_code(user=self.user, channel=self.channel, code=self.wrong(info["code"]))
+        _, info = VerificationCode.create_for_code(user=self.user, channel=self.channel)
+        self.assertFalse(VerificationCode.verify_code(user=self.user, channel=self.channel, code=info["code"]))
+        self.channel.refresh_from_db()
+        self.assertIsNone(self.channel.verified_at)
+
+    def test_a_few_wrong_guesses_still_allow_the_right_code(self):
+        _, info = VerificationCode.create_for_code(user=self.user, channel=self.channel)
+        for _ in range(3):
+            VerificationCode.verify_code(user=self.user, channel=self.channel, code=self.wrong(info["code"]))
+        self.assertTrue(VerificationCode.verify_code(user=self.user, channel=self.channel, code=info["code"]))
+
+    def test_the_cap_covers_forgot_password_codes_too(self):
+        for _ in range(4):
+            _, info = VerificationCode.create_for_code(user=self.user, channel=self.channel, purpose="forgot_password")
+            for _ in range(5):
+                VerificationCode.verify_code(user=self.user, channel=self.channel,
+                                             code=self.wrong(info["code"]), purpose="forgot_password")
+        _, info = VerificationCode.create_for_code(user=self.user, channel=self.channel, purpose="forgot_password")
+        self.assertFalse(VerificationCode.verify_code(user=self.user, channel=self.channel,
+                                                      code=info["code"], purpose="forgot_password"))
+
+    @override_settings(VERIFICATION_AUTO_LOGIN=True)
+    def test_a_code_for_an_active_account_verifies_but_signs_no_one_in(self):
+        from unittest import mock
+        codes = []
+        create_for_code = VerificationCode.create_for_code
+
+        def keep_code(**kwargs):
+            row, info = create_for_code(**kwargs)
+            codes.append(info["code"])
+            return row, info
+
+        session = self.client.session
+        session["user_id"] = self.user.pk          # what problem_register's API sets for any email
+        session["user_login_mode"] = "PROBLEM"
+        session.save()
+        url = reverse("users:verify_channel", kwargs={"channel_id": self.channel.pk})
+        with mock.patch.object(VerificationCode, "create_for_code", side_effect=keep_code), \
+                mock.patch.object(VerificationCode, "send_verification", return_value=True):
+            self.client.get(url)
+            response = self.client.post(url, {"code": codes[-1]})
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertRedirects(response, reverse("users:login"), fetch_redirect_response=False)
+        self.channel.refresh_from_db()
+        self.assertIsNotNone(self.channel.verified_at)

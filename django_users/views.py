@@ -1128,11 +1128,12 @@ class VerifyChannelView(FormView):
             return render(request, self.template_name, {"channel": channel, "form": self.form_class()})
 
         _, VerificationCode = self._get_models()
+        was_active = channel.user.is_active
         ok = VerificationCode.verify_code(user=channel.user, channel=channel, code=code, purpose="email_verify")
 
         next_url = safe_next(request, request.POST.get("next") or request.GET.get("next"), "")
         if ok:
-            if self._signs_in(channel):
+            if self._signs_in(channel, was_active):
                 # ModelBackend, never the IdP's: its get_user() drops the session
                 # once the OIDC token lapses (see CLAUDE.md, the production 403)
                 login(request, channel.user, backend='django.contrib.auth.backends.ModelBackend')
@@ -1146,15 +1147,20 @@ class VerifyChannelView(FormView):
         return render(request, self.template_name,
                       {"channel": channel, "form": self.form_class(), "next": next_url})
 
-    def _signs_in(self, channel):
+    def _signs_in(self, channel, was_active):
         """A correct code signs the person in (VERIFICATION_AUTO_LOGIN, as the
         magic link) only in the browser that started creating this account or
         "Problem signing in?" for it: the pending user in the session. Never for
         a signed-in caller (an administrator verifying someone), and a code
-        alone never signs anyone in."""
+        alone never signs anyone in.
+
+        Only an account this code made active (one just created): anyone can
+        make any email the session's pending user, so for an account already in
+        use a guessed code would be a takeover. That one verifies and is asked
+        to sign in (3.2.15)."""
         if not getattr(settings, "VERIFICATION_AUTO_LOGIN", False):
             return False
-        if self.request.user.is_authenticated:
+        if was_active or self.request.user.is_authenticated:
             return False
         user, mode = get_current_user(self.request)
         return (user is not None and mode in ("REGISTER", "PROBLEM")

@@ -537,6 +537,19 @@ class VerificationCodeBase(models.Model):
         Enforces expiry, single-use, and attempt limits.
         """
         now = timezone.now()
+        # Each new code allows VERIFICATION_MAX_ATTEMPTS tries, and a new code is
+        # issued on every visit to the verify page, so cap the guesses across all
+        # of this channel's codes for the purpose too (3.2.15). A success deletes
+        # the older rows, so the count starts again once the right code is in.
+        tried = (cls.objects.filter(user=user, channel=channel, purpose=purpose,
+                                    created_at__gte=now - timedelta(days=1))
+                 .aggregate(n=models.Sum("attempts"))["n"] or 0)
+        if tried >= getattr(settings, "VERIFICATION_MAX_ATTEMPTS_PER_DAY", 20):
+            logging.getLogger(__name__).warning(
+                "Verification code refused: %s guesses in a day for user %s, channel %s, %s",
+                tried, user.pk, channel.pk, purpose)
+            return False
+
         qs = cls.objects.select_for_update().filter(
             user=user, channel=channel, purpose=purpose,
             consumed_at__isnull=True, expires_at__gt=now,
